@@ -8,3 +8,6 @@ createRoot(document.getElementById('root')).render(
     <App />
   </StrictMode>,
 )
+import { supabase } from './supabase'
+console.log('Supabase conectado:', import.meta.env.VITE_SUPABASE_URL)
+
