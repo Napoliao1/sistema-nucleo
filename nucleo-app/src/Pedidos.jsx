@@ -1,0 +1,395 @@
+import { useState } from 'react';
+import { REPRESENTADAS } from './TabelaPrecos';
+import { useProdutos } from './useProdutos';
+
+const AZUL = '#0B3D91';
+const AMARELO = '#FFC20E';
+const CHAVE = 'pedidos_v2';
+const SENHA_PADRAO = 'NovaSenha2026';
+const getSenha = () => localStorage.getItem('nucleo_senha') || SENHA_PADRAO;
+
+const trocarSenha = () => {
+  const atual = prompt('Digite a senha ATUAL:');
+  if (atual === null) return;
+  if (atual !== getSenha()) { alert('Senha atual incorreta.'); return; }
+
+  const nova = prompt('Digite a NOVA senha (mínimo 4 caracteres):');
+  if (nova === null) return;
+  if (nova.trim().length < 4) { alert('A senha precisa ter pelo menos 4 caracteres.'); return; }
+
+  const confirma = prompt('Confirme a NOVA senha:');
+  if (confirma !== nova) { alert('As senhas não conferem.'); return; }
+
+  localStorage.setItem('nucleo_senha', nova.trim());
+  alert('Senha alterada com sucesso!');
+};
+
+const pedirSenha = (acao) => {
+  const s = prompt(`Digite a senha para ${acao}:`);
+  if (s === null) return false;
+  if (s !== getSenha()) { alert('Senha incorreta.'); return false; }
+  return true;
+};
+
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const ler = (k) => JSON.parse(localStorage.getItem(k) || '[]');
+const est4 = (v) => String(v ?? '').trim().slice(0, 4);
+const nomeCliente = (c) => {
+  const k = Object.keys(c).find((x) => x.toLowerCase().includes('fantasia'));
+  return k ? String(c[k] || '') : '';
+};
+const ROTULOS = { preco: 'Preço tabela', precoOV: 'Preço especial' };
+const rotuloPreco = (k) => ROTULOS[k] || k.replace(/^preco/i, 'Preço ');
+
+
+function chaveTabela(rep) {
+  if (!rep) return null;
+  const chaves = Object.keys(REPRESENTADAS).sort((a, b) => b.length - a.length);
+  const bate = (texto) => {
+    const t = norm(texto);
+    if (!t) return null;
+    return chaves.find((k) => t.includes(norm(k)) || t.includes(norm(REPRESENTADAS[k].titulo))) || null;
+  };
+  return bate(rep.fantasia) || bate(rep.razaoSocial) || null;
+}
+
+const calcular = (p) => {
+  const bruto = p.itens.reduce((s, i) => s + i.qtd * i.preco, 0);
+  const liquido = bruto * (1 - (Number(p.desconto) || 0) / 100);
+  const ipi = liquido * (Number(p.ipi) || 0) / 100;
+  const st = liquido * (Number(p.st) || 0) / 100;
+  return { bruto, liquido, ipi, st, total: liquido + ipi + st };
+};
+
+const input = { padding: 10, fontSize: 16, borderRadius: 6, border: '1px solid #aaa', boxSizing: 'border-box', width: '100%' };
+const botao = (cor, texto) => ({ padding: '10px 20px', background: cor, color: texto, border: 'none', borderRadius: 8, fontWeight: 700, fontSize: 16, cursor: 'pointer', marginRight: 8 });
+const label = { fontWeight: 700, color: AZUL, display: 'block', marginBottom: 4 };
+const th = { padding: 10, textAlign: 'left' };
+const td = { padding: 10, borderBottom: '1px solid #eee' };
+const caixa = { background: '#fff', padding: 20, borderRadius: 12, marginBottom: 16 };
+const selo = { background: AMARELO, color: AZUL, fontWeight: 700, padding: '2px 8px', borderRadius: 6, marginLeft: 8 };
+
+const VAZIO = () => ({
+  data: new Date().toISOString().slice(0, 10), clienteId: '', representadaId: '',
+  prazo: '', desconto: 0, ipi: 0, st: 0, obs: '', status: 'Rascunho', itens: [],
+});
+
+function BuscaTabela({ chave, onAdd }) {
+  const [produtos] = useProdutos(chave, REPRESENTADAS[chave].iniciais);
+  const [busca, setBusca] = useState('');
+  const colunas = [...new Set(produtos.flatMap((p) => Object.keys(p).filter((k) => /^preco/i.test(k))))];
+  const [coluna, setColuna] = useState(colunas.includes('preco') ? 'preco' : colunas[0]);
+
+  const achados = busca.trim()
+    ? produtos.filter((p) => norm(`${p.codigo} ${p.produto} ${p.medidas || ''}`).includes(norm(busca))).slice(0, 15)
+    : [];
+
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: colunas.length > 1 ? '3fr 1fr' : '1fr', gap: 12, marginBottom: 8 }}>
+        <input style={{ ...input, border: `2px solid ${AZUL}` }} placeholder="Buscar produto por código ou nome..."
+          value={busca} onChange={(e) => setBusca(e.target.value)} />
+        {colunas.length > 1 && (
+          <select style={input} value={coluna} onChange={(e) => setColuna(e.target.value)}>
+            {colunas.map((c) => <option key={c} value={c}>{rotuloPreco(c)}</option>)}
+          </select>
+        )}
+      </div>
+      {achados.map((p, i) => (
+        <div key={i}
+          onClick={() => {
+            onAdd({
+              codigo: p.codigo,
+              descricao: [p.produto, p.medidas].filter(Boolean).join(' - '),
+              cor: '', corVidro: '', unidade: p.unidade || 'UN', qtd: 1,
+              preco: Number(p[coluna] ?? p.preco) || 0,
+              estoque: est4(p.estoque),
+            });
+            setBusca('');
+          }}
+          style={{ padding: 10, borderLeft: `5px solid ${AMARELO}`, background: '#f7f9fc', marginBottom: 4, cursor: 'pointer' }}>
+          <b>{p.codigo}</b> — {p.produto} {p.obs && p.obs !== '-' && <small>({p.obs})</small>} · <b>{brl(p[coluna] ?? p.preco)}</b>
+          {est4(p.estoque) && <span style={selo}>Estq: {est4(p.estoque)}</span>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function ItemManual({ onAdd }) {
+  const limpo = { codigo: '', descricao: '', cor: '', corVidro: '', qtd: 1, preco: '', estoque: '' };
+  const [m, setM] = useState(limpo);
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 3fr 1fr 1fr 1fr 1fr 1fr auto', gap: 8 }}>
+      <input style={input} placeholder="Código" value={m.codigo} onChange={(e) => setM({ ...m, codigo: e.target.value })} />
+      <input style={input} placeholder="Descrição" value={m.descricao} onChange={(e) => setM({ ...m, descricao: e.target.value })} />
+      <input style={input} type="number" placeholder="Qtd" value={m.qtd} onChange={(e) => setM({ ...m, qtd: e.target.value })} />
+      <input style={input} placeholder="Cor" value={m.cor} onChange={(e) => setM({ ...m, cor: e.target.value })} />
+      <input style={input} placeholder="Cor vidro" value={m.corVidro} onChange={(e) => setM({ ...m, corVidro: e.target.value })} />
+      <input style={input} maxLength={4} placeholder="Estq" value={m.estoque} onChange={(e) => setM({ ...m, estoque: e.target.value })} />
+      <input style={input} type="number" placeholder="Preço" value={m.preco} onChange={(e) => setM({ ...m, preco: e.target.value })} />
+      <button style={botao(AMARELO, AZUL)} onClick={() => {
+        if (!m.descricao || !m.preco) return alert('Preencha descrição e preço.');
+        onAdd({ ...m, unidade: 'UN', qtd: Number(m.qtd) || 1, preco: Number(m.preco) });
+        setM(limpo);
+      }}>+ Item</button>
+    </div>
+  );
+}
+
+export default function Pedidos() {
+  const [pedidos, setPedidos] = useState(() => ler(CHAVE));
+  const [form, setForm] = useState(null);
+  const [filtro, setFiltro] = useState({ texto: '', status: '', de: '', ate: '' });
+
+  const clientes = ler('clientes_v2');
+  const representadas = ler('representadas_v1');
+
+  function gravar(lista) {
+    setPedidos(lista);
+    localStorage.setItem(CHAVE, JSON.stringify(lista));
+  }
+
+  if (form) {
+    const rep = representadas.find((r) => String(r.id) === String(form.representadaId));
+    const chave = chaveTabela(rep);
+    const { bruto, liquido, ipi, st, total } = calcular(form);
+    const set = (campo, valor) => setForm({ ...form, [campo]: valor });
+    const addItem = (item) => setForm((f) => ({ ...f, itens: [...f.itens, item] }));
+    const mudarItem = (i, campo, v) =>
+      setForm({ ...form, itens: form.itens.map((it, j) => (j === i ? { ...it, [campo]: Number(v) || 0 } : it)) });
+    const mudarTexto = (i, campo, v) =>
+      setForm({ ...form, itens: form.itens.map((it, j) => (j === i ? { ...it, [campo]: v } : it)) });
+    const tirarItem = (i) => setForm({ ...form, itens: form.itens.filter((_, j) => j !== i) });
+
+    function salvar() {
+      if (!form.clienteId) return alert('Escolha o cliente.');
+      if (!form.representadaId) return alert('Escolha a representada.');
+      if (!form.itens.length) return alert('Adicione pelo menos um item.');
+      const cli = clientes.find((c) => String(c._id) === String(form.clienteId));
+      const itens = form.itens.map(({ estoque, ...resto }) => resto);
+      const registro = { ...form, itens, clienteNome: cli ? nomeCliente(cli) : '', representadaNome: rep?.fantasia || '', total };
+      if (form.id) {
+        gravar(pedidos.map((p) => (p.id === form.id ? registro : p)));
+      } else {
+        const id = Math.max(0, ...pedidos.map((p) => p.id)) + 1;
+        gravar([...pedidos, { ...registro, id, numero: id }]);
+      }
+      setForm(null);
+    }
+      function excportarBackup() {
+    const dados = JSON.stringify(pedidos, null, 2);
+    const blob = new Blob([dados], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `backup-pedidos-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+  }
+
+  function importarBackup(e) {
+    const arquivo = e.target.files[0];
+    if (!arquivo) return;
+    const leitor = new FileReader();
+    leitor.onload = () => {
+      try {
+        const dados = JSON.parse(leitor.result);
+        if (!Array.isArray(dados)) throw new Error();
+        if (confirm(`Importar ${dados.length} pedidos? Isso substitui os atuais.`)) {
+          gravar(dados);
+        }
+      } catch {
+        alert('Arquivo de backup inválido.');
+      }
+    };
+    leitor.readAsText(arquivo);
+    e.target.value = '';
+  }
+
+
+    return (
+      <div>
+        <h2 style={{ color: AZUL, fontSize: 32, marginTop: 0 }}>
+          {form.id ? `✏️ Pedido nº ${form.numero}` : '➕ Novo Pedido'}
+        </h2>
+              <div style={{ display: 'flex', gap: 10, margin: '10px 0' }}>
+        <button onClick={exportarBackup}>💾 Exportar backup</button>
+        <label style={{ cursor: 'pointer', border: '1px solid #999', padding: '2px 8px', borderRadius: 4 }}>
+          📂 Importar backup
+          <input type="file" accept=".json" onChange={importarBackup} style={{ display: 'none' }} />
+        </label>
+      </div>
+
+
+        <div style={caixa}>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr', gap: 12 }}>
+            <div>
+              <span style={label}>Cliente</span>
+              <select style={input} value={form.clienteId} onChange={(e) => {
+                if (form.id && !pedirSenha('alterar o cliente deste pedido')) return;
+                set('clienteId', e.target.value);
+              }}>
+                <option value="">Selecione...</option>
+                {[...clientes].sort((a, b) => nomeCliente(a).localeCompare(nomeCliente(b))).map((c) => (
+                  <option key={c._id} value={c._id}>{nomeCliente(c)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <span style={label}>Representada</span>
+              <select style={input} value={form.representadaId}
+                onChange={(e) => {
+                  if (form.itens.length && !confirm('Trocar a representada apaga os itens. Continuar?')) return;
+                  setForm({ ...form, representadaId: e.target.value, itens: [] });
+                }}>
+                <option value="">Selecione...</option>
+                {[...representadas].sort((a, b) => (a.fantasia || '').localeCompare(b.fantasia || '')).map((r) => (
+                  <option key={r.id} value={r.id}>{r.fantasia}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <span style={label}>Data</span>
+              <input type="date" style={input} value={form.data} onChange={(e) => set('data', e.target.value)} />
+            </div>
+          </div>
+        </div>
+
+        {rep && (
+          <div style={caixa}>
+            <h3 style={{ color: AZUL, marginTop: 0 }}>
+              Itens — {rep.fantasia} {!chave && <small style={{ color: '#888' }}>(sem tabela: digite os itens)</small>}
+            </h3>
+
+            {chave ? <BuscaTabela key={chave} chave={chave} onAdd={addItem} /> : <ItemManual onAdd={addItem} />}
+
+            {form.itens.length > 0 && (
+              <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 16 }}>
+                <thead style={{ background: AZUL, color: '#fff' }}>
+                  <tr><th style={th}>Código</th><th style={th}>Descrição</th><th style={th}>Un</th><th style={th}>Estq</th><th style={th}>Qtd</th><th style={th}>Cor</th><th style={th}>Cor vidro</th><th style={th}>Preço</th><th style={th}>Subtotal</th><th style={th}></th></tr>
+                </thead>
+                <tbody>
+                  {form.itens.map((it, i) => (
+                    <tr key={i}>
+                      <td style={td}>{it.codigo}</td>
+                      <td style={td}>{it.descricao}</td>
+                      <td style={td}>{it.unidade}</td>
+                      <td style={td}><b style={{ color: AZUL }}>{it.estoque || '—'}</b></td>
+                      <td style={td}><input type="number" min="1" style={{ ...input, width: 80 }} value={it.qtd} onChange={(e) => mudarItem(i, 'qtd', e.target.value)} /></td>
+                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor" value={it.cor || ''} onChange={(e) => mudarTexto(i, 'cor', e.target.value)} /></td>
+                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor do vidro" value={it.corVidro || ''} onChange={(e) => mudarTexto(i, 'corVidro', e.target.value)} /></td>
+                      <td style={td}><input type="number" step="0.01" style={{ ...input, width: 110 }} value={it.preco} onChange={(e) => mudarItem(i, 'preco', e.target.value)} /></td>
+                      <td style={td}><b>{brl(it.qtd * it.preco)}</b></td>
+                      <td style={td}><button onClick={() => tirarItem(i)} style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}>Remover</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {rep && (
+          <div style={caixa}>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 1fr', gap: 12 }}>
+              <div><span style={label}>Prazo de pagamento</span>
+                <input style={input} placeholder="Ex.: 28/35/42 dias" value={form.prazo} onChange={(e) => set('prazo', e.target.value)} /></div>
+              <div><span style={label}>Desconto (%)</span>
+                <input type="number" step="0.01" style={input} value={form.desconto} onChange={(e) => set('desconto', e.target.value)} /></div>
+              <div><span style={label}>IPI (%)</span>
+                <input type="number" step="0.01" style={input} value={form.ipi ?? 0} onChange={(e) => set('ipi', e.target.value)} /></div>
+              <div><span style={label}>ST (%)</span>
+                <input type="number" step="0.01" style={input} value={form.st ?? 0} onChange={(e) => set('st', e.target.value)} /></div>
+              <div><span style={label}>Status</span>
+                <select style={input} value={form.status} onChange={(e) => set('status', e.target.value)}>
+                  <option>Rascunho</option><option>Enviado</option><option>Faturado</option><option>Cancelado</option>
+                </select></div>
+            </div>
+            <span style={{ ...label, marginTop: 12 }}>Observações</span>
+            <textarea style={{ ...input, minHeight: 70 }} value={form.obs} onChange={(e) => set('obs', e.target.value)} />
+            <div style={{ textAlign: 'right', fontSize: 17, marginTop: 12, lineHeight: 1.7 }}>
+              <div>Bruto: {brl(bruto)}</div>
+              {Number(form.desconto) > 0 && <div>Desconto ({form.desconto}%): − {brl(bruto - liquido)}</div>}
+              <div>Líquido: {brl(liquido)}</div>
+              {Number(form.ipi) > 0 && <div>IPI ({form.ipi}%): + {brl(ipi)}</div>}
+              {Number(form.st) > 0 && <div>ST ({form.st}%): + {brl(st)}</div>}
+              <div style={{ fontSize: 28, fontWeight: 800, color: AZUL }}>Total: {brl(total)}</div>
+            </div>
+          </div>
+        )}
+
+        <button onClick={salvar} style={botao(AZUL, '#fff')}>💾 Salvar pedido</button>
+        <button onClick={() => setForm(null)} style={botao('#ddd', '#333')}>Cancelar</button>
+      </div>
+    );
+  }
+
+  const corStatus = { Rascunho: '#888', Enviado: '#1e6fd9', Faturado: '#1a8f3c', Cancelado: '#c00' };
+  const f = (campo, v) => setFiltro({ ...filtro, [campo]: v });
+
+  const filtrados = [...pedidos]
+    .filter((p) => !filtro.texto || norm(`${p.numero} ${p.clienteNome} ${p.representadaNome}`).includes(norm(filtro.texto)))
+    .filter((p) => !filtro.status || p.status === filtro.status)
+    .filter((p) => !filtro.de || p.data >= filtro.de)
+    .filter((p) => !filtro.ate || p.data <= filtro.ate)
+    .sort((a, b) => b.id - a.id);
+
+  return (
+    <div>
+      <h2 style={{ color: AZUL, fontSize: 32, marginTop: 0 }}>Pedidos</h2>
+      <div style={{ marginBottom: 16 }}>
+        <button onClick={() => setForm(VAZIO())} style={botao(AMARELO, AZUL)}>➕ Novo Pedido</button>
+        <button onClick={trocarSenha} style={botao(AZUL, '#fff')}>🔑 Trocar senha</button>
+      </div>
+
+      <div style={caixa}>
+        <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
+          <div><span style={label}>🔍 Buscar</span>
+            <input style={{ ...input, border: `2px solid ${AZUL}` }} placeholder="Nº, cliente ou representada..."
+              value={filtro.texto} onChange={(e) => f('texto', e.target.value)} /></div>
+          <div><span style={label}>Status</span>
+            <select style={input} value={filtro.status} onChange={(e) => f('status', e.target.value)}>
+              <option value="">Todos</option><option>Rascunho</option><option>Enviado</option><option>Faturado</option><option>Cancelado</option>
+            </select></div>
+          <div><span style={label}>De</span>
+            <input type="date" style={input} value={filtro.de} onChange={(e) => f('de', e.target.value)} /></div>
+          <div><span style={label}>Até</span>
+            <input type="date" style={input} value={filtro.ate} onChange={(e) => f('ate', e.target.value)} /></div>
+          <button style={botao('#ddd', '#333')} onClick={() => setFiltro({ texto: '', status: '', de: '', ate: '' })}>Limpar</button>
+        </div>
+      </div>
+
+      <p>
+        <b>{filtrados.length}</b> de {pedidos.length} pedido(s) · Soma: <b>{brl(filtrados.reduce((s, p) => s + p.total, 0))}</b>
+        {' '}· Faturado: <b>{brl(filtrados.filter((p) => p.status === 'Faturado').reduce((s, p) => s + p.total, 0))}</b>
+      </p>
+
+      <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
+        <thead style={{ background: AZUL, color: '#fff' }}>
+          <tr><th style={th}>Nº</th><th style={th}>Data</th><th style={th}>Cliente</th><th style={th}>Representada</th><th style={th}>Total</th><th style={th}>Status</th><th style={th}></th></tr>
+        </thead>
+        <tbody>
+          {filtrados.length === 0 && (
+            <tr><td style={{ ...td, textAlign: 'center', color: '#888' }} colSpan={7}>Nenhum pedido encontrado.</td></tr>
+          )}
+          {filtrados.map((p) => (
+            <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setForm({ ipi: 0, st: 0, ...p })}>
+              <td style={td}><b>{p.numero}</b></td>
+              <td style={td}>{p.data?.split('-').reverse().join('/')}</td>
+              <td style={td}>{p.clienteNome}</td>
+              <td style={td}>{p.representadaNome}</td>
+              <td style={td}><b>{brl(p.total)}</b></td>
+              <td style={td}><span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span></td>
+              <td style={td}>
+                <button style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}
+                  onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) gravar(pedidos.filter((x) => x.id !== p.id)); }}>
+                  Excluir
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
