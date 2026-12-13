@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { REPRESENTADAS } from './TabelaPrecos';
 import { useProdutos } from './useProdutos';
+import { supabase } from './supabase';
 
 const AZUL = '#0B3D91';
 const AMARELO = '#FFC20E';
@@ -12,14 +13,11 @@ const trocarSenha = () => {
   const atual = prompt('Digite a senha ATUAL:');
   if (atual === null) return;
   if (atual !== getSenha()) { alert('Senha atual incorreta.'); return; }
-
   const nova = prompt('Digite a NOVA senha (mínimo 4 caracteres):');
   if (nova === null) return;
   if (nova.trim().length < 4) { alert('A senha precisa ter pelo menos 4 caracteres.'); return; }
-
   const confirma = prompt('Confirme a NOVA senha:');
   if (confirma !== nova) { alert('As senhas não conferem.'); return; }
-
   localStorage.setItem('nucleo_senha', nova.trim());
   alert('Senha alterada com sucesso!');
 };
@@ -31,8 +29,17 @@ const pedirSenha = (acao) => {
   return true;
 };
 
+// Converte "485,93", "1.234,56", "15" ou 15 em número
+const toNum = (v) => {
+  if (typeof v === 'number') return isNaN(v) ? 0 : v;
+  const s = String(v ?? '').trim();
+  if (!s) return 0;
+  const n = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  return parseFloat(n) || 0;
+};
+
 const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl = (v) => toNum(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const ler = (k) => JSON.parse(localStorage.getItem(k) || '[]');
 const est4 = (v) => String(v ?? '').trim().slice(0, 4);
 const nomeCliente = (c) => {
@@ -54,10 +61,10 @@ function chaveTabela(rep) {
 }
 
 const calcular = (p) => {
-  const bruto = p.itens.reduce((s, i) => s + i.qtd * i.preco, 0);
-  const liquido = bruto * (1 - (Number(p.desconto) || 0) / 100);
-  const ipi = liquido * (Number(p.ipi) || 0) / 100;
-  const st = liquido * (Number(p.st) || 0) / 100;
+  const bruto = (p.itens || []).reduce((s, i) => s + toNum(i.qtd) * toNum(i.preco), 0);
+  const liquido = bruto * (1 - toNum(p.desconto) / 100);
+  const ipi = liquido * toNum(p.ipi) / 100;
+  const st = liquido * toNum(p.st) / 100;
   return { bruto, liquido, ipi, st, total: liquido + ipi + st };
 };
 
@@ -102,7 +109,7 @@ function BuscaTabela({ chave, onAdd }) {
               codigo: p.codigo,
               descricao: [p.produto, p.medidas].filter(Boolean).join(' - '),
               cor: '', corVidro: '', unidade: p.unidade || 'UN', qtd: 1,
-              preco: Number(p[coluna] ?? p.preco) || 0,
+              preco: toNum(p[coluna] ?? p.preco),
               estoque: est4(p.estoque),
             });
             setBusca('');
@@ -127,10 +134,10 @@ function ItemManual({ onAdd }) {
       <input style={input} placeholder="Cor" value={m.cor} onChange={(e) => setM({ ...m, cor: e.target.value })} />
       <input style={input} placeholder="Cor vidro" value={m.corVidro} onChange={(e) => setM({ ...m, corVidro: e.target.value })} />
       <input style={input} maxLength={4} placeholder="Estq" value={m.estoque} onChange={(e) => setM({ ...m, estoque: e.target.value })} />
-      <input style={input} type="number" placeholder="Preço" value={m.preco} onChange={(e) => setM({ ...m, preco: e.target.value })} />
+      <input style={input} placeholder="Preço" value={m.preco} onChange={(e) => setM({ ...m, preco: e.target.value })} />
       <button style={botao(AMARELO, AZUL)} onClick={() => {
         if (!m.descricao || !m.preco) return alert('Preencha descrição e preço.');
-        onAdd({ ...m, unidade: 'UN', qtd: Number(m.qtd) || 1, preco: Number(m.preco) });
+        onAdd({ ...m, unidade: 'UN', qtd: toNum(m.qtd) || 1, preco: toNum(m.preco) });
         setM(limpo);
       }}>+ Item</button>
     </div>
@@ -138,7 +145,7 @@ function ItemManual({ onAdd }) {
 }
 
 export default function Pedidos() {
-  const [pedidos, setPedidos] = useState(() => ler(CHAVE));
+  const [pedidos, setPedidos] = useState([]);
   const [form, setForm] = useState(null);
   const [filtro, setFiltro] = useState({ texto: '', status: '', de: '', ate: '' });
 
@@ -146,9 +153,33 @@ export default function Pedidos() {
   const representadas = ler('representadas_v1');
   const mostrarLista = filtro.texto.trim().length >= 2;
 
-  function gravar(lista) {
-    setPedidos(lista);
-    localStorage.setItem(CHAVE, JSON.stringify(lista));
+  async function carregar() {
+    const { data, error } = await supabase.from('pedidos').select('id, dados');
+    if (error) return alert('Erro ao carregar pedidos: ' + error.message);
+    setPedidos(data.map((r) => ({ ...r.dados, id: r.id })));
+  }
+  useEffect(() => { carregar(); }, []);
+
+  async function gravar(lista) {
+    const { error } = await supabase.from('pedidos')
+      .upsert(lista.map((p) => ({ id: p.id, dados: p, atualizado_em: new Date().toISOString() })));
+    if (error) { alert('Erro ao salvar: ' + error.message); return false; }
+    await carregar();
+    return true;
+  }
+
+  async function excluir(id) {
+    const { error } = await supabase.from('pedidos').delete().eq('id', id);
+    if (error) return alert('Erro ao excluir: ' + error.message);
+    await carregar();
+  }
+
+  async function enviarDoNavegador() {
+    const antigos = ler(CHAVE);
+    if (!antigos.length) return alert('Não há pedidos salvos neste navegador.');
+    if (confirm(`Enviar ${antigos.length} pedido(s) deste navegador para o Supabase?`)) {
+      if (await gravar(antigos)) alert('Pedidos enviados!');
+    }
   }
 
   function exportarBackup() {
@@ -164,11 +195,11 @@ export default function Pedidos() {
     const arquivo = e.target.files[0];
     if (!arquivo) return;
     const leitor = new FileReader();
-    leitor.onload = () => {
+    leitor.onload = async () => {
       try {
         const dados = JSON.parse(leitor.result);
         if (!Array.isArray(dados)) throw new Error();
-        if (confirm(`Importar ${dados.length} pedidos? Isso substitui os atuais.`)) gravar(dados);
+        if (confirm(`Importar ${dados.length} pedidos para o Supabase?`)) await gravar(dados);
       } catch {
         alert('Arquivo de backup inválido.');
       }
@@ -184,25 +215,22 @@ export default function Pedidos() {
     const set = (campo, valor) => setForm({ ...form, [campo]: valor });
     const addItem = (item) => setForm((f) => ({ ...f, itens: [...f.itens, item] }));
     const mudarItem = (i, campo, v) =>
-      setForm({ ...form, itens: form.itens.map((it, j) => (j === i ? { ...it, [campo]: Number(v) || 0 } : it)) });
-    const mudarTexto = (i, campo, v) =>
       setForm({ ...form, itens: form.itens.map((it, j) => (j === i ? { ...it, [campo]: v } : it)) });
     const tirarItem = (i) => setForm({ ...form, itens: form.itens.filter((_, j) => j !== i) });
 
-    function salvar() {
+    async function salvar() {
       if (!form.clienteId) return alert('Escolha o cliente.');
       if (!form.representadaId) return alert('Escolha a representada.');
       if (!form.itens.length) return alert('Adicione pelo menos um item.');
       const cli = clientes.find((c) => String(c._id) === String(form.clienteId));
-      const itens = form.itens.map(({ estoque, ...resto }) => resto);
-      const registro = { ...form, itens, clienteNome: cli ? nomeCliente(cli) : '', representadaNome: rep?.fantasia || '', total };
-      if (form.id) {
-        gravar(pedidos.map((p) => (p.id === form.id ? registro : p)));
-      } else {
-        const id = Math.max(0, ...pedidos.map((p) => p.id)) + 1;
-        gravar([...pedidos, { ...registro, id, numero: id }]);
-      }
-      setForm(null);
+      const itens = form.itens.map(({ estoque, ...resto }) => ({ ...resto, qtd: toNum(resto.qtd), preco: toNum(resto.preco) }));
+      const registro = {
+        ...form, itens,
+        desconto: toNum(form.desconto), ipi: toNum(form.ipi), st: toNum(form.st),
+        clienteNome: cli ? nomeCliente(cli) : '', representadaNome: rep?.fantasia || '', total,
+      };
+      const id = form.id || Math.max(0, ...pedidos.map((p) => p.id)) + 1;
+      if (await gravar([{ ...registro, id, numero: form.numero || id }])) setForm(null);
     }
 
     return (
@@ -265,11 +293,11 @@ export default function Pedidos() {
                       <td style={td}>{it.descricao}</td>
                       <td style={td}>{it.unidade}</td>
                       <td style={td}><b style={{ color: AZUL }}>{it.estoque || '—'}</b></td>
-                      <td style={td}><input type="number" min="1" style={{ ...input, width: 80 }} value={it.qtd} onChange={(e) => mudarItem(i, 'qtd', e.target.value)} /></td>
-                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor" value={it.cor || ''} onChange={(e) => mudarTexto(i, 'cor', e.target.value)} /></td>
-                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor do vidro" value={it.corVidro || ''} onChange={(e) => mudarTexto(i, 'corVidro', e.target.value)} /></td>
-                      <td style={td}><input type="number" step="0.01" style={{ ...input, width: 110 }} value={it.preco} onChange={(e) => mudarItem(i, 'preco', e.target.value)} /></td>
-                      <td style={td}><b>{brl(it.qtd * it.preco)}</b></td>
+                      <td style={td}><input style={{ ...input, width: 80 }} value={it.qtd} onChange={(e) => mudarItem(i, 'qtd', e.target.value)} /></td>
+                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor" value={it.cor || ''} onChange={(e) => mudarItem(i, 'cor', e.target.value)} /></td>
+                      <td style={td}><input style={{ ...input, width: 130 }} placeholder="Cor do vidro" value={it.corVidro || ''} onChange={(e) => mudarItem(i, 'corVidro', e.target.value)} /></td>
+                      <td style={td}><input style={{ ...input, width: 110 }} value={it.preco} onChange={(e) => mudarItem(i, 'preco', e.target.value)} /></td>
+                      <td style={td}><b>{brl(toNum(it.qtd) * toNum(it.preco))}</b></td>
                       <td style={td}><button onClick={() => tirarItem(i)} style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}>Remover</button></td>
                     </tr>
                   ))}
@@ -285,11 +313,11 @@ export default function Pedidos() {
               <div><span style={label}>Prazo de pagamento</span>
                 <input style={input} placeholder="Ex.: 28/35/42 dias" value={form.prazo} onChange={(e) => set('prazo', e.target.value)} /></div>
               <div><span style={label}>Desconto (%)</span>
-                <input type="number" step="0.01" style={input} value={form.desconto} onChange={(e) => set('desconto', e.target.value)} /></div>
+                <input style={input} value={form.desconto ?? 0} onChange={(e) => set('desconto', e.target.value)} /></div>
               <div><span style={label}>IPI (%)</span>
-                <input type="number" step="0.01" style={input} value={form.ipi ?? 0} onChange={(e) => set('ipi', e.target.value)} /></div>
+                <input style={input} value={form.ipi ?? 0} onChange={(e) => set('ipi', e.target.value)} /></div>
               <div><span style={label}>ST (%)</span>
-                <input type="number" step="0.01" style={input} value={form.st ?? 0} onChange={(e) => set('st', e.target.value)} /></div>
+                <input style={input} value={form.st ?? 0} onChange={(e) => set('st', e.target.value)} /></div>
               <div><span style={label}>Status</span>
                 <select style={input} value={form.status} onChange={(e) => set('status', e.target.value)}>
                   <option>Rascunho</option><option>Enviado</option><option>Faturado</option><option>Cancelado</option>
@@ -299,10 +327,10 @@ export default function Pedidos() {
             <textarea style={{ ...input, minHeight: 70 }} value={form.obs} onChange={(e) => set('obs', e.target.value)} />
             <div style={{ textAlign: 'right', fontSize: 17, marginTop: 12, lineHeight: 1.7 }}>
               <div>Bruto: {brl(bruto)}</div>
-              {Number(form.desconto) > 0 && <div>Desconto ({form.desconto}%): − {brl(bruto - liquido)}</div>}
+              {toNum(form.desconto) > 0 && <div>Desconto ({toNum(form.desconto)}%): − {brl(bruto - liquido)}</div>}
               <div>Líquido: {brl(liquido)}</div>
-              {Number(form.ipi) > 0 && <div>IPI ({form.ipi}%): + {brl(ipi)}</div>}
-              {Number(form.st) > 0 && <div>ST ({form.st}%): + {brl(st)}</div>}
+              {toNum(form.ipi) > 0 && <div>IPI ({toNum(form.ipi)}%): + {brl(ipi)}</div>}
+              {toNum(form.st) > 0 && <div>ST ({toNum(form.st)}%): + {brl(st)}</div>}
               <div style={{ fontSize: 28, fontWeight: 800, color: AZUL }}>Total: {brl(total)}</div>
             </div>
           </div>
@@ -335,6 +363,7 @@ export default function Pedidos() {
           📂 Importar backup
           <input type="file" accept=".json" onChange={importarBackup} style={{ display: 'none' }} />
         </label>
+        <button onClick={enviarDoNavegador} style={botao('#1a8f3c', '#fff')}>☁️ Enviar pedidos do navegador</button>
       </div>
 
       <div style={caixa}>
@@ -357,8 +386,8 @@ export default function Pedidos() {
       {mostrarLista ? (
         <>
           <p>
-            <b>{filtrados.length}</b> de {pedidos.length} pedido(s) · Soma: <b>{brl(filtrados.reduce((s, p) => s + p.total, 0))}</b>
-            {' '}· Faturado: <b>{brl(filtrados.filter((p) => p.status === 'Faturado').reduce((s, p) => s + p.total, 0))}</b>
+            <b>{filtrados.length}</b> de {pedidos.length} pedido(s) · Soma: <b>{brl(filtrados.reduce((s, p) => s + toNum(p.total), 0))}</b>
+            {' '}· Faturado: <b>{brl(filtrados.filter((p) => p.status === 'Faturado').reduce((s, p) => s + toNum(p.total), 0))}</b>
           </p>
 
           <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
@@ -379,7 +408,7 @@ export default function Pedidos() {
                   <td style={td}><span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span></td>
                   <td style={td}>
                     <button style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}
-                      onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) gravar(pedidos.filter((x) => x.id !== p.id)); }}>
+                      onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) excluir(p.id); }}>
                       Excluir
                     </button>
                   </td>
