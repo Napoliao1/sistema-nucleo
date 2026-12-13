@@ -42,7 +42,6 @@ const nomeCliente = (c) => {
 const ROTULOS = { preco: 'Preço tabela', precoOV: 'Preço especial' };
 const rotuloPreco = (k) => ROTULOS[k] || k.replace(/^preco/i, 'Preço ');
 
-
 function chaveTabela(rep) {
   if (!rep) return null;
   const chaves = Object.keys(REPRESENTADAS).sort((a, b) => b.length - a.length);
@@ -145,10 +144,37 @@ export default function Pedidos() {
 
   const clientes = ler('clientes_v2');
   const representadas = ler('representadas_v1');
+  const mostrarLista = filtro.texto.trim().length >= 2;
 
   function gravar(lista) {
     setPedidos(lista);
     localStorage.setItem(CHAVE, JSON.stringify(lista));
+  }
+
+  function exportarBackup() {
+    const dados = JSON.stringify(pedidos, null, 2);
+    const blob = new Blob([dados], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `backup-pedidos-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+  }
+
+  function importarBackup(e) {
+    const arquivo = e.target.files[0];
+    if (!arquivo) return;
+    const leitor = new FileReader();
+    leitor.onload = () => {
+      try {
+        const dados = JSON.parse(leitor.result);
+        if (!Array.isArray(dados)) throw new Error();
+        if (confirm(`Importar ${dados.length} pedidos? Isso substitui os atuais.`)) gravar(dados);
+      } catch {
+        alert('Arquivo de backup inválido.');
+      }
+    };
+    leitor.readAsText(arquivo);
+    e.target.value = '';
   }
 
   if (form) {
@@ -178,48 +204,12 @@ export default function Pedidos() {
       }
       setForm(null);
     }
-      function excportarBackup() {
-    const dados = JSON.stringify(pedidos, null, 2);
-    const blob = new Blob([dados], { type: 'application/json' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `backup-pedidos-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-  }
-
-  function importarBackup(e) {
-    const arquivo = e.target.files[0];
-    if (!arquivo) return;
-    const leitor = new FileReader();
-    leitor.onload = () => {
-      try {
-        const dados = JSON.parse(leitor.result);
-        if (!Array.isArray(dados)) throw new Error();
-        if (confirm(`Importar ${dados.length} pedidos? Isso substitui os atuais.`)) {
-          gravar(dados);
-        }
-      } catch {
-        alert('Arquivo de backup inválido.');
-      }
-    };
-    leitor.readAsText(arquivo);
-    e.target.value = '';
-  }
-
 
     return (
       <div>
         <h2 style={{ color: AZUL, fontSize: 32, marginTop: 0 }}>
           {form.id ? `✏️ Pedido nº ${form.numero}` : '➕ Novo Pedido'}
         </h2>
-              <div style={{ display: 'flex', gap: 10, margin: '10px 0' }}>
-        <button onClick={exportarBackup}>💾 Exportar backup</button>
-        <label style={{ cursor: 'pointer', border: '1px solid #999', padding: '2px 8px', borderRadius: 4 }}>
-          📂 Importar backup
-          <input type="file" accept=".json" onChange={importarBackup} style={{ display: 'none' }} />
-        </label>
-      </div>
-
 
         <div style={caixa}>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr', gap: 12 }}>
@@ -340,6 +330,11 @@ export default function Pedidos() {
       <div style={{ marginBottom: 16 }}>
         <button onClick={() => setForm(VAZIO())} style={botao(AMARELO, AZUL)}>➕ Novo Pedido</button>
         <button onClick={trocarSenha} style={botao(AZUL, '#fff')}>🔑 Trocar senha</button>
+        <button onClick={exportarBackup} style={botao('#ddd', '#333')}>💾 Exportar backup</button>
+        <label style={{ ...botao('#ddd', '#333'), display: 'inline-block' }}>
+          📂 Importar backup
+          <input type="file" accept=".json" onChange={importarBackup} style={{ display: 'none' }} />
+        </label>
       </div>
 
       <div style={caixa}>
@@ -359,37 +354,45 @@ export default function Pedidos() {
         </div>
       </div>
 
-      <p>
-        <b>{filtrados.length}</b> de {pedidos.length} pedido(s) · Soma: <b>{brl(filtrados.reduce((s, p) => s + p.total, 0))}</b>
-        {' '}· Faturado: <b>{brl(filtrados.filter((p) => p.status === 'Faturado').reduce((s, p) => s + p.total, 0))}</b>
-      </p>
+      {mostrarLista ? (
+        <>
+          <p>
+            <b>{filtrados.length}</b> de {pedidos.length} pedido(s) · Soma: <b>{brl(filtrados.reduce((s, p) => s + p.total, 0))}</b>
+            {' '}· Faturado: <b>{brl(filtrados.filter((p) => p.status === 'Faturado').reduce((s, p) => s + p.total, 0))}</b>
+          </p>
 
-      <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
-        <thead style={{ background: AZUL, color: '#fff' }}>
-          <tr><th style={th}>Nº</th><th style={th}>Data</th><th style={th}>Cliente</th><th style={th}>Representada</th><th style={th}>Total</th><th style={th}>Status</th><th style={th}></th></tr>
-        </thead>
-        <tbody>
-          {filtrados.length === 0 && (
-            <tr><td style={{ ...td, textAlign: 'center', color: '#888' }} colSpan={7}>Nenhum pedido encontrado.</td></tr>
-          )}
-          {filtrados.map((p) => (
-            <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setForm({ ipi: 0, st: 0, ...p })}>
-              <td style={td}><b>{p.numero}</b></td>
-              <td style={td}>{p.data?.split('-').reverse().join('/')}</td>
-              <td style={td}>{p.clienteNome}</td>
-              <td style={td}>{p.representadaNome}</td>
-              <td style={td}><b>{brl(p.total)}</b></td>
-              <td style={td}><span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span></td>
-              <td style={td}>
-                <button style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) gravar(pedidos.filter((x) => x.id !== p.id)); }}>
-                  Excluir
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff' }}>
+            <thead style={{ background: AZUL, color: '#fff' }}>
+              <tr><th style={th}>Nº</th><th style={th}>Data</th><th style={th}>Cliente</th><th style={th}>Representada</th><th style={th}>Total</th><th style={th}>Status</th><th style={th}></th></tr>
+            </thead>
+            <tbody>
+              {filtrados.length === 0 && (
+                <tr><td style={{ ...td, textAlign: 'center', color: '#888' }} colSpan={7}>Nenhum pedido encontrado.</td></tr>
+              )}
+              {filtrados.map((p) => (
+                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setForm({ ipi: 0, st: 0, ...p })}>
+                  <td style={td}><b>{p.numero}</b></td>
+                  <td style={td}>{p.data?.split('-').reverse().join('/')}</td>
+                  <td style={td}>{p.clienteNome}</td>
+                  <td style={td}>{p.representadaNome}</td>
+                  <td style={td}><b>{brl(p.total)}</b></td>
+                  <td style={td}><span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span></td>
+                  <td style={td}>
+                    <button style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}
+                      onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) gravar(pedidos.filter((x) => x.id !== p.id)); }}>
+                      Excluir
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : (
+        <p style={{ color: '#666', marginTop: 20 }}>
+          🔍 Digite o nome do cliente para ver os pedidos.
+        </p>
+      )}
     </div>
   );
 }
