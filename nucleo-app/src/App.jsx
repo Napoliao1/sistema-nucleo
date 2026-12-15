@@ -6,6 +6,8 @@ import TabelaPrecos from './TabelaPrecos';
 import { clientes } from './clientesData';
 import { representadas } from './representadasData';
 import Pedidos from './Pedidos';
+import Relatorios from './relatorios';
+
 
 const AZUL = '#0B3D91';
 const AMARELO = '#FFC20E';
@@ -28,6 +30,8 @@ export default function App() {
     { id: 'representadas', nome: 'Representadas' },
     { id: 'tabelas', nome: 'Tabelas' },
     { id: 'pedidos', nome: 'Pedidos' },
+    { id: 'relatorios', nome: 'Relatórios' },
+
   ];
 
   const cards = [
@@ -80,6 +84,8 @@ export default function App() {
         {tela === 'representadas' && <Representadas />}
         {tela === 'tabelas' && <TabelaPrecos />}
         {tela === 'pedidos' && <Pedidos />}
+        {tela === 'relatorios' && <Relatorios />}
+
       </main>
     </div>
   );
