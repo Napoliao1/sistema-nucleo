@@ -79,6 +79,7 @@ const selo = { background: AMARELO, color: AZUL, fontWeight: 700, padding: '2px 
 const VAZIO = () => ({
   data: new Date().toISOString().slice(0, 10), clienteId: '', representadaId: '',
   prazo: '', desconto: 0, ipi: 0, st: 0, obs: '', status: 'Rascunho', itens: [],
+  pago: false, dataPagamento: '',
 });
 
 function BuscaTabela({ chave, onAdd }) {
@@ -323,6 +324,18 @@ export default function Pedidos() {
                   <option>Rascunho</option><option>Enviado</option><option>Faturado</option><option>Cancelado</option>
                 </select></div>
             </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 3fr', gap: 12, marginTop: 12 }}>
+              <div><span style={label}>Pago?</span>
+                <select style={input} value={form.pago ? 'sim' : 'nao'}
+                  onChange={(e) => setForm({ ...form, pago: e.target.value === 'sim', dataPagamento: e.target.value === 'sim' ? (form.dataPagamento || new Date().toISOString().slice(0, 10)) : '' })}>
+                  <option value="nao">Não</option><option value="sim">Sim</option>
+                </select></div>
+              <div><span style={label}>Data do pagamento</span>
+                <input type="date" style={input} disabled={!form.pago} value={form.dataPagamento || ''}
+                  onChange={(e) => set('dataPagamento', e.target.value)} /></div>
+            </div>
+
             <span style={{ ...label, marginTop: 12 }}>Observações</span>
             <textarea style={{ ...input, minHeight: 70 }} value={form.obs} onChange={(e) => set('obs', e.target.value)} />
             <div style={{ textAlign: 'right', fontSize: 17, marginTop: 12, lineHeight: 1.7 }}>
@@ -399,13 +412,16 @@ export default function Pedidos() {
                 <tr><td style={{ ...td, textAlign: 'center', color: '#888' }} colSpan={7}>Nenhum pedido encontrado.</td></tr>
               )}
               {filtrados.map((p) => (
-                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setForm({ ipi: 0, st: 0, ...p })}>
+                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setForm({ ipi: 0, st: 0, pago: false, dataPagamento: '', ...p })}>
                   <td style={td}><b>{p.numero}</b></td>
                   <td style={td}>{p.data?.split('-').reverse().join('/')}</td>
                   <td style={td}>{p.clienteNome}</td>
                   <td style={td}>{p.representadaNome}</td>
                   <td style={td}><b>{brl(p.total)}</b></td>
-                  <td style={td}><span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span></td>
+                  <td style={td}>
+                    <span style={{ color: corStatus[p.status], fontWeight: 700 }}>{p.status}</span>
+                    {p.pago && <span style={{ color: '#1a8f3c', fontWeight: 700 }}> 💲 Pago</span>}
+                  </td>
                   <td style={td}>
                     <button style={{ color: 'red', background: 'none', border: 'none', cursor: 'pointer' }}
                       onClick={(e) => { e.stopPropagation(); if (pedirSenha(`excluir o pedido nº ${p.numero}`)) excluir(p.id); }}>
