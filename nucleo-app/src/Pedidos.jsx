@@ -16,8 +16,22 @@ const confirmarSenha = async () => {
     password: senha,
   });
   if (error) { alert('Senha incorreta.'); return false; }
-  return true;
-};
+     return true;
+  };
+
+  const trocarSenha = () => {
+    const atual = prompt('Digite a senha ATUAL:');
+    if (atual === null) return;
+    if (atual !== getSenha()) { alert('Senha atual incorreta.'); return; }
+    const nova = prompt('Digite a NOVA senha (mínimo 4 caracteres):');
+    if (nova === null) return;
+    if (nova.trim().length < 4) { alert('A senha precisa ter pelo menos 4 caracteres.'); return; }
+    const confirma = prompt('Confirme a NOVA senha:');
+    if (confirma !== nova) { alert('As senhas não conferem.'); return; }
+    localStorage.setItem('nucleo_senha', nova.trim());
+    alert('Senha alterada com sucesso!');
+  };
+
 
 const pedirSenha = async () => {
   return await confirmarSenha();
