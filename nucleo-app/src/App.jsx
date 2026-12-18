@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 import Clientes from './Clientes';
 import Representadas from './Representadas';
@@ -7,6 +7,7 @@ import { clientes } from './clientesData';
 import { representadas } from './representadasData';
 import Pedidos from './Pedidos';
 import Relatorios from './relatorios';
+import { supabase } from './supabase';
 
 
 const AZUL = '#0B3D91';
@@ -23,6 +24,19 @@ function contar(chave, padrao) {
 
 export default function App() {
   const [tela, setTela] = useState('painel');
+  const [totalPedidos, setTotalPedidos] = useState(0);
+
+  // Conta os pedidos no Supabase sempre que abrir o Painel
+  useEffect(() => {
+    if (tela !== 'painel') return;
+    supabase
+      .from('pedidos')
+      .select('*', { count: 'exact', head: true })
+      .then(({ count, error }) => {
+        if (!error) setTotalPedidos(count ?? 0);
+        else console.error('Erro ao contar pedidos:', error);
+      });
+  }, [tela]);
 
   const menu = [
     { id: 'painel', nome: 'Painel' },
@@ -31,13 +45,12 @@ export default function App() {
     { id: 'tabelas', nome: 'Tabelas' },
     { id: 'pedidos', nome: 'Pedidos' },
     { id: 'relatorios', nome: 'Relatórios' },
-
   ];
 
   const cards = [
     { titulo: 'Clientes', valor: contar('clientes_v2', clientes), tela: 'clientes' },
     { titulo: 'Representadas', valor: contar('representadas_v1', representadas), tela: 'representadas' },
-    { titulo: 'Pedidos', valor: contar('pedidos_v2', []), tela: 'pedidos' },
+    { titulo: 'Pedidos', valor: totalPedidos, tela: 'pedidos' },
   ];
 
   return (
@@ -85,7 +98,6 @@ export default function App() {
         {tela === 'tabelas' && <TabelaPrecos />}
         {tela === 'pedidos' && <Pedidos />}
         {tela === 'relatorios' && <Relatorios />}
-
       </main>
     </div>
   );

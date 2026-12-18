@@ -46,6 +46,12 @@ const nomeCliente = (c) => {
   const k = Object.keys(c).find((x) => x.toLowerCase().includes('fantasia'));
   return k ? String(c[k] || '') : '';
 };
+// Procura automaticamente o campo de e-mail (email, Email, e-mail...)
+const emailDe = (obj) => {
+  if (!obj) return '';
+  const k = Object.keys(obj).find((x) => x.toLowerCase().includes('mail'));
+  return k ? String(obj[k] || '') : '';
+};
 const ROTULOS = { preco: 'Preço tabela', precoOV: 'Preço especial' };
 const rotuloPreco = (k) => ROTULOS[k] || k.replace(/^preco/i, 'Preço ');
 
@@ -149,6 +155,7 @@ export default function Pedidos() {
   const [pedidos, setPedidos] = useState([]);
   const [form, setForm] = useState(null);
   const [filtro, setFiltro] = useState({ texto: '', status: '', de: '', ate: '' });
+  const [enviando, setEnviando] = useState(false);
 
   const clientes = ler('clientes_v2');
   const representadas = ler('representadas_v1');
@@ -228,10 +235,69 @@ export default function Pedidos() {
       const registro = {
         ...form, itens,
         desconto: toNum(form.desconto), ipi: toNum(form.ipi), st: toNum(form.st),
-        clienteNome: cli ? nomeCliente(cli) : '', representadaNome: rep?.fantasia || '', total,
+        clienteNome: cli ? nomeCliente(cli) : (form.clienteNome || ''),
+        representadaNome: rep?.fantasia || form.representadaNome || '', total,
       };
       const id = form.id || Math.max(0, ...pedidos.map((p) => p.id)) + 1;
       if (await gravar([{ ...registro, id, numero: form.numero || id }])) setForm(null);
+    }
+
+    async function enviarEmail() {
+      if (!form.clienteId) return alert('Escolha o cliente.');
+      if (!form.representadaId) return alert('Escolha a representada.');
+      if (!form.itens.length) return alert('Adicione pelo menos um item.');
+
+      const cli = clientes.find((c) => String(c._id) === String(form.clienteId));
+      const nomeCli = cli ? nomeCliente(cli) : (form.clienteNome || '');
+      const nomeRep = rep?.fantasia || form.representadaNome || '';
+      const emails = [emailDe(cli), emailDe(rep)].filter(Boolean);
+
+      if (!emails.length) {
+        if (!confirm('Cliente/representada sem e-mail cadastrado. Enviar só para o Núcleo?')) return;
+      } else if (!confirm(`Enviar este pedido por e-mail para:\n${emails.join('\n')}\n(+ Núcleo)?`)) return;
+
+      const linhas = form.itens.map((it) =>
+        `${it.codigo} | ${it.descricao} | Qtd: ${it.qtd} | Cor: ${it.cor || '-'} | Vidro: ${it.corVidro || '-'} | ${brl(it.preco)} | Subtotal: ${brl(toNum(it.qtd) * toNum(it.preco))}`
+      ).join('\n');
+
+      const mensagem =
+`PEDIDO Nº ${form.numero || '(novo)'}
+Data: ${form.data?.split('-').reverse().join('/')}
+Cliente: ${nomeCli}
+Representada: ${nomeRep}
+Prazo: ${form.prazo || '-'}
+
+ITENS:
+${linhas}
+
+Bruto: ${brl(bruto)}
+Desconto: ${toNum(form.desconto)}%
+Líquido: ${brl(liquido)}
+IPI: ${toNum(form.ipi)}% | ST: ${toNum(form.st)}%
+TOTAL: ${brl(total)}
+
+Obs: ${form.obs || '-'}`;
+
+      setEnviando(true);
+      try {
+        const r = await fetch('/api/enviar-pedido', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            assunto: `Pedido nº ${form.numero || ''} - ${nomeCli} - ${nomeRep}`,
+            mensagem,
+            emails,
+          }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { alert('Erro ao enviar: ' + (j.erro || r.status)); return; }
+        setForm((f) => ({ ...f, status: 'Enviado' }));
+        alert('📧 Enviado para: ' + (j.enviadoPara || []).join(', ') + '\n\nClique em "Salvar pedido" para gravar o status.');
+      } catch (e) {
+        alert('Erro ao enviar: ' + e.message);
+      } finally {
+        setEnviando(false);
+      }
     }
 
     return (
@@ -350,6 +416,9 @@ export default function Pedidos() {
         )}
 
         <button onClick={salvar} style={botao(AZUL, '#fff')}>💾 Salvar pedido</button>
+        <button onClick={enviarEmail} disabled={enviando} style={botao('#1a8f3c', '#fff')}>
+          {enviando ? '⏳ Enviando...' : '📧 Enviar pedido'}
+        </button>
         <button onClick={() => setForm(null)} style={botao('#ddd', '#333')}>Cancelar</button>
       </div>
     );
