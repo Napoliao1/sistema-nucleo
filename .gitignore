@@ -4,3 +4,5 @@ node_modules/
 *.xlsx
 
 .env
+.vercel
+.env*
