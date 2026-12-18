@@ -2,32 +2,27 @@ import { useState, useEffect } from 'react';
 import { REPRESENTADAS } from './TabelaPrecos';
 import { useProdutos } from './useProdutos';
 import { supabase } from './supabase';
+import { clientes as clientesIniciais } from './clientesData';
 
 const AZUL = '#0B3D91';
 const AMARELO = '#FFC20E';
 const CHAVE = 'pedidos_v2';
-const SENHA_PADRAO = 'NovaSenha2026';
-const getSenha = () => localStorage.getItem('nucleo_senha') || SENHA_PADRAO;
-
-const trocarSenha = () => {
-  const atual = prompt('Digite a senha ATUAL:');
-  if (atual === null) return;
-  if (atual !== getSenha()) { alert('Senha atual incorreta.'); return; }
-  const nova = prompt('Digite a NOVA senha (mínimo 4 caracteres):');
-  if (nova === null) return;
-  if (nova.trim().length < 4) { alert('A senha precisa ter pelo menos 4 caracteres.'); return; }
-  const confirma = prompt('Confirme a NOVA senha:');
-  if (confirma !== nova) { alert('As senhas não conferem.'); return; }
-  localStorage.setItem('nucleo_senha', nova.trim());
-  alert('Senha alterada com sucesso!');
-};
-
-const pedirSenha = (acao) => {
-  const s = prompt(`Digite a senha para ${acao}:`);
-  if (s === null) return false;
-  if (s !== getSenha()) { alert('Senha incorreta.'); return false; }
+const confirmarSenha = async () => {
+  const senha = prompt('Digite sua senha de login para confirmar:');
+  if (!senha) return false;
+  const { data: { user } } = await supabase.auth.getUser();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: senha,
+  });
+  if (error) { alert('Senha incorreta.'); return false; }
   return true;
 };
+
+const pedirSenha = async () => {
+  return await confirmarSenha();
+};
+
 
 // Converte "485,93", "1.234,56", "15" ou 15 em número
 const toNum = (v) => {
@@ -156,8 +151,10 @@ export default function Pedidos() {
   const [form, setForm] = useState(null);
   const [filtro, setFiltro] = useState({ texto: '', status: '', de: '', ate: '' });
   const [enviando, setEnviando] = useState(false);
+const salvos = ler('clientes_v2');
+const clientes = salvos && salvos.length ? salvos : clientesIniciais;
 
-  const clientes = ler('clientes_v2');
+
   const representadas = ler('representadas_v1');
   const mostrarLista = filtro.texto.trim().length >= 2;
 
@@ -261,7 +258,7 @@ export default function Pedidos() {
       ).join('\n');
 
       const mensagem =
-`PEDIDO Nº ${form.numero || '(novo)'}
+        `PEDIDO Nº ${form.numero || '(novo)'}
 Data: ${form.data?.split('-').reverse().join('/')}
 Cliente: ${nomeCli}
 Representada: ${nomeRep}
@@ -310,9 +307,10 @@ Obs: ${form.obs || '-'}`;
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr', gap: 12 }}>
             <div>
               <span style={label}>Cliente</span>
-              <select style={input} value={form.clienteId} onChange={(e) => {
-                if (form.id && !pedirSenha('alterar o cliente deste pedido')) return;
-                set('clienteId', e.target.value);
+              <select style={input} value={form.clienteId} onChange={async (e) => {
+                const valor = e.target.value;
+                if (form.id && !(await pedirSenha())) return;
+                set('clienteId', valor);
               }}>
                 <option value="">Selecione...</option>
                 {[...clientes].sort((a, b) => nomeCliente(a).localeCompare(nomeCliente(b))).map((c) => (
@@ -439,7 +437,6 @@ Obs: ${form.obs || '-'}`;
       <h2 style={{ color: AZUL, fontSize: 32, marginTop: 0 }}>Pedidos</h2>
       <div style={{ marginBottom: 16 }}>
         <button onClick={() => setForm(VAZIO())} style={botao(AMARELO, AZUL)}>➕ Novo Pedido</button>
-        <button onClick={trocarSenha} style={botao(AZUL, '#fff')}>🔑 Trocar senha</button>
         <button onClick={exportarBackup} style={botao('#ddd', '#333')}>💾 Exportar backup</button>
         <label style={{ ...botao('#ddd', '#333'), display: 'inline-block' }}>
           📂 Importar backup
